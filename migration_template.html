@@ -1,0 +1,92 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LayerHER · C07 氢迁移</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f4;color:#122d38;font:15px system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1190px;margin:auto;padding:26px}header,.row,nav,.key{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:18px}h1{letter-spacing:-1px;margin:5px 0;font-size:clamp(23px,3.6vw,34px)}
+.eyebrow{font-weight:750;color:#147666;letter-spacing:2px;font-size:12px}small,footer{font-size:13px;color:#506973;line-height:1.7}
+button,select{font:inherit;cursor:pointer;border:1px solid #ccdadc;background:white;color:inherit;padding:8px 13px;border-radius:9px}
+button:hover{border-color:#0d8876}button:focus-visible,input:focus-visible{outline:3px solid #ea9944}
+#play{background:#126c63;color:white;border:0;min-width:85px}
+.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:15px}
+article,nav{background:white;border:1px solid #d9e3e5;border-radius:18px;overflow:hidden}
+article:first-child{background:radial-gradient(ellipse at center,#24434d,#0b212e);color:#e9fafb;position:relative;display:flex;flex-direction:column}
+#scene{width:100%;height:clamp(340px,46vh,520px);touch-action:none;cursor:grab;flex:1 0 auto}
+#curve{width:100%;height:215px;cursor:crosshair}.key{justify-content:center;gap:16px;padding:12px;font-size:13px}
+i{display:inline-block;width:11px;height:11px;border-radius:100%;margin-right:6px}
+aside{padding:20px 22px 15px}h2{margin:0;font-size:17px}.muted{color:#53717b;font-size:13px}
+#energy{font-size:35px;font-weight:700;color:#126c63;letter-spacing:-1px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px 20px;border-top:1px solid #d9e3e5;padding-top:14px}
+b{display:block;font-size:20px;font-variant-numeric:tabular-nums;margin-top:3px}
+nav{padding:16px;margin:15px 0}input{flex:1;min-width:140px;accent-color:#147868}#frame{font-variant-numeric:tabular-nums;min-width:60px}
+.tag{padding:15px 16px 0;display:flex;justify-content:space-between;align-items:center;gap:12px;color:#b1d1d5;font-size:12px}
+#where{font-size:15px;color:#fff;font-weight:600}footer{margin:6px 2px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}main{padding:12px}#scene{height:345px}input{order:10;flex-basis:100%}button{font-size:14px;padding:7px 10px}.tag{font-size:11px}}
+</style>
+<main><header><div><div class="eyebrow">LAYERHER　 /　 C07</div><h1>硫空位中的氢迁移</h1><small>近 Mo → 候选鞍点 → 近 W　 ·　15 个 DFT 构型</small></div>
+<div class="row"><button id="side">侧视</button><button id="topview">俯视</button><button id="reset">重置视角</button></div></header>
+<div class="grid"><article><div class="tag"><span id="where"></span><span>拖动旋转 · 滚轮缩放</span></div><canvas id="scene" aria-label="三维周期结构"></canvas><div class="key" id="legend"></div></article>
+<article><aside><div class="row" style="justify-content:space-between"><h2>相对电子能</h2><small>近 Mo 端点为零</small></div>
+<div id="energy"></div><canvas id="curve" aria-label="点击选取能量曲线上的采样点"></canvas>
+<div class="stats">
+<div><span class="muted">H–Mo 距离</span><b id="mo"></b></div><div><span class="muted">H–W 距离</span><b id="w"></b></div>
+<div><span class="muted" id="forceLabel"></span><b id="force"></b></div><div><span class="muted">累计位移</span><b id="dist"></b></div>
+</div></aside></article></div>
+<nav><button id="play">▶ 播放</button><button id="prev" aria-label="上一帧">◀</button><span id="frame"></span><button id="next" aria-label="下一帧">▶</button><input type="range" min="0" max="14" step="1" id="slider" aria-label="采样帧">
+<button id="peak">候选鞍点</button><select id="speed" aria-label="播放速度"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option></select></nav>
+<footer>点击曲线选帧。白色虚线为氢的采样路径，周围原子按周期边界展开。数值对应最近的采样帧，播放中的平滑过渡仅用于展示，帧间隔不代表真实迁移时间。<br>
+开放氢的三个坐标和两个金属的竖直坐标。端点及候选鞍点显示五维残余力，其余点显示垂直于离散路径切线的力。参考阈值为 0.05 eV/Å。连接点未全部沿 DFT 力优化。</footer></main>
+<script>
+const {atoms,links,frames:samples}=/*DATA*/;
+const $=s=>document.getElementById(s), scene=$('scene'),curve=$('curve'),D=Math.min(2,devicePixelRatio||1);
+const colors={H:'#ff7155',Mo:'#36c3b5',W:'#ad97ff',S:'#ffcc58',Se:'#e17e4d'};
+$('legend').innerHTML=Object.entries(colors).map(([s,c])=>'<span><i style="background:'+c+'"></i>'+s+'</span>').join('');
+let a=2.11,b=1.04,z=1,p=0,running=false,last=0,raf=0;
+function canvas(el){let w=el.clientWidth,h=el.clientHeight;el.width=w*D;el.height=h*D;let ctx=el.getContext('2d');ctx.scale(D,D);return [ctx,w,h]}
+function render(){
+let [c,w,h]=canvas(scene), scale=Math.min(w,h)*.133*z;
+let j=Math.floor(p),f=samples[j],g=samples[Math.min(j+1,14)],u=p-j,mix=(l,r)=>l+(r-l)*u;
+function proj([x,y,t]){let X=x*Math.cos(a)-y*Math.sin(a),Y=x*Math.sin(a)+y*Math.cos(a);
+return [w/2+X*scale,h/2-(Y*Math.sin(b)+t*Math.cos(b)-.42)*scale,t*Math.sin(b)-Y*Math.cos(b)]}
+let pts=atoms.map(([s,k,x,y,t])=>proj([x,y,t+mix(f.dz[k],g.dz[k])]));
+function line(x,y,color,size){c.strokeStyle=color;c.lineWidth=size;c.beginPath();c.moveTo(x[0],x[1]);c.lineTo(y[0],y[1]);c.stroke()}
+function ball([x,y],r,color){let fill=c.createRadialGradient(x-.35*r,y-.4*r,0,x,y,r);
+fill.addColorStop(0,'#ffffff');fill.addColorStop(.42,color);fill.addColorStop(1,'#0c2534');c.fillStyle=fill;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
+let layers=links.map(([i,j])=>[(pts[i][2]+pts[j][2])/2,()=>line(pts[i],pts[j],'#76929a',scale*.076)]);
+atoms.forEach(([s,k,X,Y],i)=>{
+layers.push([pts[i][2],()=>{c.globalAlpha=Math.hypot(X,Y)>4.1 ? .36 : 1;ball(pts[i],scale*(s==='Mo'||s==='W' ? .48 : .36),colors[s]);c.globalAlpha=1}])});
+layers.sort((i,j)=>i[0]-j[0]).forEach(x=>x[1]());
+let H=proj(f.h.map((v,i)=>mix(v,g.h[i]))),path=samples.map(r=>proj(r.h));
+c.setLineDash([4,3]);c.strokeStyle='white';c.lineWidth=2;c.beginPath();path.forEach(([x,y])=>c.lineTo(x,y));c.stroke();c.setLineDash([]);
+atoms.forEach(([s,k,X,Y],i)=>{if((k===5||k===3)&&Math.hypot(X,Y)<2.2){let [x,y]=pts[i];c.textAlign='center';c.font='bold 14px system-ui';c.fillStyle='#0c2631';c.fillText(s,x,y+5)}});
+c.beginPath();c.arc(H[0],H[1],scale*.28,0,7);c.strokeStyle='white';c.lineWidth=2;c.stroke();
+ball(H,scale*.26,colors.H);c.fillStyle='#fff';c.textAlign='center';c.font='bold 14px system-ui';c.fillText('H',H[0],H[1]-scale*.3-6);
+let n=Math.round(p),r=samples[n];$('where').textContent=n===0?'近 Mo 端点':n===7?'候选鞍点':n===14?'近 W 端点':'路径采样点';
+$('frame').textContent=String(n+1).padStart(2,'0')+' / 15';$('slider').value=n;
+$('energy').textContent=(r.energy>0?'+':'')+r.energy.toFixed(3)+' eV';
+for(let k of ['mo','w'])$(k).textContent=r[k].toFixed(3)+' Å';
+$('dist').textContent=r.s.toFixed(3)+' Å';$('forceLabel').textContent=[0,7,14].includes(n)?'残余力':'垂直力';
+$('force').textContent=r.force==null?'待复核':r.force.toFixed(3)+' eV/Å';$('force').style.color=r.force>=.05?'#b94a22':'#13685d';
+plot(n)}
+function plot(n){let [c,w,h]=canvas(curve),X=r=>44+r.s/samples[14].s*(w-70),Y=e=>15+(.13-e)/.63*(h-59);
+c.font='12px system-ui';c.textAlign='right';
+for(let e of [.1,0,-.2,-.4]){c.fillStyle='#526c77';c.fillText(e.toFixed(1),35,Y(e)+4);c.strokeStyle=e===0?'#90a6ad':'#e5ebed';c.beginPath();c.moveTo(42,Y(e));c.lineTo(w-15,Y(e));c.stroke()}
+c.beginPath();samples.forEach(r=>c.lineTo(X(r),Y(r.energy)));c.strokeStyle='#188076';c.lineWidth=2;c.stroke();
+samples.forEach((r,i)=>{c.beginPath();c.arc(X(r),Y(r.energy),i===n?6:3.5,0,7);c.fillStyle=i===n?'#ed5635':i===7?'#dd852f':'#188076';c.fill()});
+c.textAlign='center';c.fillStyle='#526c77';c.fillText('Mo',44,h-23);c.fillText('W',w-26,h-23);c.fillText('累计位移 (Å)',w/2,h-23)}
+function pause(){running=false;cancelAnimationFrame(raf);$('play').textContent='▶ 播放'}
+function seek(v){pause();p=Math.max(0,Math.min(14,v));render()}
+function tick(t){if(!running)return;p=Math.min(14,p+Math.min(t-last,75)*Number($('speed').value)/560);last=t;render();if(p>=14)pause();else raf=requestAnimationFrame(tick)}
+$('play').onclick=()=>{if(running){pause();return}if(p>=14)p=0;running=true;last=performance.now();$('play').textContent='Ⅱ 暂停';raf=requestAnimationFrame(tick)};
+$('next').onclick=()=>seek(Math.round(p)+1);$('prev').onclick=()=>seek(Math.round(p)-1);$('peak').onclick=()=>seek(7);
+$('slider').oninput=e=>seek(+e.target.value);
+curve.onclick=e=>{let s=(e.offsetX-44)/(curve.clientWidth-70)*samples[14].s;seek(samples.reduce((k,r,i)=>Math.abs(r.s-s)<Math.abs(samples[k].s-s)?i:k,0))};
+function view(x,y){a=x;b=y;z=1;render()}
+$('reset').onclick=()=>view(2.11,1.04);$('topview').onclick=()=>view(2.11,Math.PI/2);$('side').onclick=()=>view(2.11,0);
+scene.onpointerdown=e=>scene.setPointerCapture(e.pointerId);
+scene.onpointermove=e=>{if(scene.hasPointerCapture(e.pointerId)){a+=e.movementX*.012;b=Math.max(-1.57,Math.min(1.57,b+e.movementY*.012));render()}};
+scene.onwheel=e=>{e.preventDefault();z=Math.min(3,Math.max(.6,z*Math.exp(-e.deltaY*.001)));render()};
+window.onresize=render;render()
+</script></html>
+
+
