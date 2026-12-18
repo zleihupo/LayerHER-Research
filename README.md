@@ -2,7 +2,7 @@
 
 二维 Mo–W–S–Se 合金的图条件扩散生成与氢吸附筛选
 
-[交付说明](DELIVERY.md) · [数据来源与使用范围](SOURCES.md) · [三维结构](results/viewer.html) · [氢迁移演示](results/migration.html)
+[数据来源与使用范围](SOURCES.md) · [三维结构](results/viewer.html) · [氢迁移演示](results/migration.html)
 
 ![候选结构](results/generated_structures.png)
 
@@ -20,7 +20,7 @@ python view3d.py
 python validate.py
 ```
 
-首次训练会生成 model.pt。之后可用 python run.py --sample 重新采样。更多运行条件见[交付说明](DELIVERY.md)。
+首次训练会生成 `model.pt`。之后可用 `python run.py --sample` 重新采样。上述命令覆盖结构生成和五折验证。周期性电子结构计算还需安装 `requirements-dft.txt` 中的依赖，并重新生成仓库未附带的中间计算结果。
 
 ## 方向信息能改善哪些预测？
 
